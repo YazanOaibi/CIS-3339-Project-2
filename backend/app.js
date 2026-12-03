@@ -1,61 +1,99 @@
-// This is the main file for the backend
 
-// import functionalities
 const express = require('express');
 const mongoose = require('mongoose');
 const morgan = require('morgan');
-
 const cors = require('cors');
-// allow using a .env file
-require('dotenv').config(); //require the dotenv
 
-// creates a new instance of express application
+require('dotenv').config();
+
 const app = express();
+const PORT = process.env.PORT || 3000;
 
-// add cors header to the server
+// Configure CORS
 app.use(
   cors({
-    origin: '*'
+    origin: process.env.CORS_ORIGIN || 'http://localhost:5173'
   })
 );
 
-// suppress mongoose warning to prepare for new version
+// Request middleware
+app.use(express.json());
+app.use(morgan('dev'));
+
+// MongoDB connection
 mongoose.set('strictQuery', false);
 
-// sets up mongoose for the mongoDB connection
 mongoose
   .connect(process.env.MONGO_URL)
   .then(() => {
     console.log('Database connection Success!');
   })
-  .catch((err) => {
-    console.error('Mongo Connection Error', err);
+  .catch(() => {
+    console.error('Database connection failed');
   });
 
-// declare port number for the api
-const PORT = process.env.PORT || 3000;
+// Public health endpoint
+app.get('/health', (req, res) => {
+  const connected = mongoose.connection.readyState === 1;
 
-// setup and access request body
-app.use(express.json());
-app.use(morgan('dev'));
+  res.status(connected ? 200 : 503).json({
+    status: connected ? 'ok' : 'unavailable',
+    db: connected ? 'connected' : 'disconnected'
+  });
+});
 
-// setup middle ware for routes
+// API routes
 app.use('/clients', require('./routes/clients'));
 app.use('/events', require('./routes/events'));
 app.use('/org', require('./routes/org'));
 app.use('/services', require('./routes/services'));
 app.use('/users', require('./routes/users'));
 
-app.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
+// Handle unknown endpoints
+app.use((req, res) => {
+  res.status(404).json({
+    error: 'Endpoint not found'
+  });
 });
 
-// error handler
-app.use(function (err, req, res, next) {
-  // logs error and error code to console
-  console.error(err.message, req);
-  if (!err.statusCode) {
-    err.statusCode = 500;
+// Centralized error handling
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
   }
-  res.status(err.statusCode).send(err.message);
+
+  console.error('API error:', err.name);
+
+  if (err.name === 'ValidationError') {
+    return res.status(400).json({
+      error: 'Invalid or missing required information'
+    });
+  }
+
+  if (err.name === 'CastError') {
+    return res.status(400).json({
+      error: 'Invalid record ID or data'
+    });
+  }
+
+  if (err.code === 11000) {
+    return res.status(409).json({
+      error: 'Record already exists'
+    });
+  }
+
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      error: 'Invalid JSON request'
+    });
+  }
+
+  res.status(500).json({
+    error: 'Internal server error'
+  });
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log(`Server listening on port ${PORT}`);
 });

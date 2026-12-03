@@ -1,25 +1,70 @@
-// Authroization middleware. It is used to check if API calls have a valid authorization token. This is to protect API endpoints against unauthorized calls.
 
-// import Node.js module for verifying JWTs (JSON Web Tokens)
 const jwt = require('jsonwebtoken');
 
-module.exports = function (req, res, next) {
-  // Read the header of API calls called "Authorization", then split the token from that header
-  const token =
-    req.header('Authorization') && req.header('Authorization').split(' ')[1];
+// Verify authentication token
+function requireAuth(req, res, next) {
+  const header = req.header('Authorization');
 
-  // if there is no "Authorization" header, or no token in that header, then authorization is denied and no API call is made
-  if (!token) {
-    return res.status(401).json({ message: 'No token, authorization denied' });
+  if (!header || !header.startsWith('Bearer ')) {
+    return res.status(401).json({
+      error: 'Authentication required'
+    });
   }
 
-  // if there is an "Authorization" header and the token is valid, then the token will be verified and decoded to contain the user's information, such as their username and role. The API call will then proceed.
+  const token = header.split(' ')[1];
+
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET,
+      { algorithms: ['HS256'] }
+    );
+
+    // Verify organization
+    if (
+      !decoded.orgId ||
+      decoded.orgId !== process.env.ORG_ID
+    ) {
+      return res.status(401).json({
+        error: 'Invalid organization'
+      });
+    }
+
+    // Verify user role
+    if (!['editor', 'viewer'].includes(decoded.role)) {
+      return res.status(403).json({
+        error: 'Invalid user role'
+      });
+    }
+
     req.user = decoded;
     next();
-    // if the token is not valid, then the API call will not be made.
-  } catch (err) {
-    res.status(401).json({ message: 'Token is not valid' });
+  } catch (error) {
+    return res.status(401).json({
+      error: 'Invalid or expired token'
+    });
   }
-};
+}
+
+// Verify user permissions
+function requireRole(role) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        error: 'Authentication required'
+      });
+    }
+
+    if (req.user.role !== role) {
+      return res.status(403).json({
+        error: 'Permission denied'
+      });
+    }
+
+    next();
+  };
+}
+
+module.exports = requireAuth;
+module.exports.requireAuth = requireAuth;
+module.exports.requireRole = requireRole;
