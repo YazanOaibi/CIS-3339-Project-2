@@ -209,10 +209,7 @@ The following tests were performed:
 ## 10. Project Team
 
 - Yazan Alotaibi
-- Noor Elabhar
-- Ben Fantue
-- Sankalp S Sonti
-- Jose J Vasquez
+
 
 ## 11. Original Project Acknowledgments
 
